@@ -1,18 +1,28 @@
-// TODO: Implement
+import * as notificationRepository from './notification.repository.js';
+import { getIO } from '../../sockets/socket.js';
+import { emitNotification } from '../../sockets/handlers/notification.handler.js';
 
 export const list = async (userId, query) => {
-  throw new Error('Not implemented');
+  const filter = {};
+  if (query.unread === 'true') filter.readAt = null;
+  return notificationRepository.findByUser(userId, filter);
 };
 
 export const markAsRead = async (userId, notificationId) => {
-  throw new Error('Not implemented');
+  return notificationRepository.markRead(userId, notificationId);
 };
 
 export const markAllAsRead = async (userId) => {
-  throw new Error('Not implemented');
+  return notificationRepository.markAllRead(userId);
 };
 
 export const create = async (data) => {
-  // Used internally by other services and workers
-  throw new Error('Not implemented');
+  const notification = await notificationRepository.create(data);
+
+  // Push real-time notification to user's personal room
+  try {
+    emitNotification(getIO(), data.userId.toString(), notification);
+  } catch { /* socket may not be ready */ }
+
+  return notification;
 };

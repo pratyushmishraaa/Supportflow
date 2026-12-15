@@ -1,5 +1,14 @@
 import { Router } from 'express';
 import { authLimiter } from '../../middlewares/rateLimiter.js';
+import authenticate from '../../middlewares/authenticate.js';
+import validate from '../../middlewares/validate.js';
+import {
+  registerSchema,
+  loginSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
+  refreshTokenSchema,
+} from './auth.validation.js';
 import {
   register,
   login,
@@ -9,16 +18,15 @@ import {
   resetPassword,
   getMe,
 } from './auth.controller.js';
-import authenticate from '../../middlewares/authenticate.js';
 
 const router = Router();
 
-router.post('/register', authLimiter, register);
-router.post('/login', authLimiter, login);
+router.post('/register', authLimiter, validate(registerSchema), register);
+router.post('/login', authLimiter, validate(loginSchema), login);
 router.post('/logout', authenticate, logout);
-router.post('/refresh', refreshSession);
-router.post('/forgot-password', authLimiter, forgotPassword);
-router.post('/reset-password', authLimiter, resetPassword);
+router.post('/refresh', validate(refreshTokenSchema), refreshSession);
+router.post('/forgot-password', authLimiter, validate(forgotPasswordSchema), forgotPassword);
+router.post('/reset-password', authLimiter, validate(resetPasswordSchema), resetPassword);
 router.get('/me', authenticate, getMe);
 
 export default router;

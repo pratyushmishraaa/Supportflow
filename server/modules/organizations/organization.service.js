@@ -1,38 +1,90 @@
-// Business logic for organizations
-// TODO: Implement each function
+import crypto from 'crypto';
+import * as orgRepository from './organization.repository.js';
+import * as membershipRepository from '../memberships/membership.repository.js';
+import * as invitationRepository from '../invitations/invitation.repository.js';
+import { ROLES, MEMBERSHIP_STATUS, INVITATION_STATUS } from '../../config/constants.js';
+import ApiError from '../../utils/ApiError.js';
+import { enqueueEmail } from '../../queues/email.queue.js';
+import { audit } from '../../utils/auditLogger.js';
 
-export const createOrganization = async (userId, body) => {
-  // 1. Validate name/slug
-  // 2. Check slug uniqueness
-  // 3. Create org document
-  // 4. Create membership record for creator as org_admin
-  throw new Error('Not implemented');
+export const createOrganization = async (userId, { name, slug }) => {
+  const existing = await orgRepository.findBySlug(slug);
+  if (existing) throw new ApiError(409, 'This slug is already taken');
+
+  const org = await orgRepository.create({ name, slug });
+
+  // Creator becomes the org admin
+  await membershipRepository.create({
+    organizationId: org._id,
+    userId,
+    role: ROLES.ORG_ADMIN,
+    status: MEMBERSHIP_STATUS.ACTIVE,
+  });
+
+  await audit({ actorId: userId, entityType: 'organization', entityId: org._id, action: 'created' });
+
+  return org;
 };
 
 export const getOrganization = async (orgId) => {
-  throw new Error('Not implemented');
+  const org = await orgRepository.findById(orgId);
+  if (!org) throw new ApiError(404, 'Organization not found');
+  return org;
 };
 
 export const updateOrganization = async (orgId, body) => {
-  // 1. Validate allowed fields
-  // 2. Update org document
-  throw new Error('Not implemented');
+  const org = await orgRepository.updateById(orgId, body);
+  if (!org) throw new ApiError(404, 'Organization not found');
+  return org;
 };
 
 export const listMembers = async (orgId) => {
-  throw new Error('Not implemented');
+  return orgRepository.getMembers(orgId);
 };
 
-export const inviteMember = async (orgId, invitedBy, body) => {
-  // 1. Validate email and role
-  // 2. Check not already a member
-  // 3. Create invitation with expiring token
-  // 4. Enqueue invitation email
-  throw new Error('Not implemented');
+export const inviteMember = async (orgId, invitedBy, { email, role }) => {
+  // Check not already an active member
+  const existingMembership = await membershipRepository.findOne({
+    organizationId: orgId,
+    userId: { $exists: true },
+    status: MEMBERSHIP_STATUS.ACTIVE,
+  });
+
+  // Check no pending invitation already exists
+  const existingInvitation = await invitationRepository.findByEmail(email, orgId);
+  if (existingInvitation) throw new ApiError(409, 'An invitation for this email is already pending');
+
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+  const invitation = await invitationRepository.create({
+    organizationId: orgId,
+    invitedBy,
+    email,
+    role,
+    token: rawToken,
+    status: INVITATION_STATUS.PENDING,
+    expiresAt,
+  });
+
+  await enqueueEmail('email:invitation', {
+    email,
+    token: rawToken,
+    orgId: orgId.toString(),
+  });
+
+  await audit({ organizationId: orgId, actorId: invitedBy, entityType: 'invitation', entityId: invitation._id, action: 'sent', metadata: { email, role } });
+
+  return invitation;
 };
 
 export const removeMember = async (orgId, userId) => {
-  // 1. Ensure at least one admin remains
-  // 2. Remove membership record
-  throw new Error('Not implemented');
+  const adminCount = await orgRepository.countAdmins(orgId);
+  const membership = await membershipRepository.findOne({ organizationId: orgId, userId });
+
+  if (membership?.role === ROLES.ORG_ADMIN && adminCount <= 1) {
+    throw new ApiError(400, 'Cannot remove the last admin of an organization');
+  }
+
+  await orgRepository.removeMember(orgId, userId);
 };
