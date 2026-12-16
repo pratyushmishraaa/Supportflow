@@ -9,7 +9,10 @@ import { MEMBERSHIP_STATUS } from '../config/constants.js';
  */
 const tenantGuard = async (req, res, next) => {
   try {
-    const organizationId = req.params.orgId ?? req.body.organizationId;
+    const organizationId =
+      req.params.orgId ??
+      req.body.organizationId ??
+      req.query.organizationId;
     if (!organizationId) return next(new ApiError(400, 'Organization context missing'));
 
     const membership = await Membership.findOne({

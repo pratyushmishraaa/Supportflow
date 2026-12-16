@@ -28,6 +28,7 @@ export const assignTicketSchema = z.object({
 });
 
 export const listTicketsQuerySchema = z.object({
+  organizationId: z.string().min(1, 'organizationId is required'),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
   status: z.enum(Object.values(TICKET_STATUS)).optional(),

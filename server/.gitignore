@@ -1,0 +1,28 @@
+# Environment variables
+env/.env
+env/.env.local
+env/.env.production
+env/.env.staging
+
+# Dependencies
+node_modules/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build output
+dist/
+build/
+
+# Coverage
+coverage/
+
+# Editor
+.vscode/
+.idea/
