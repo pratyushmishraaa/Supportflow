@@ -1,12 +1,7 @@
-import { Queue } from 'bullmq';
-import redisClient from '../config/redis.js';
+import logger from '../utils/logger.js';
 
-export const slaQueue = new Queue('sla', { connection: redisClient });
-
-export const enqueueSlaCheck = (data, opts = {}) => {
-  return slaQueue.add('sla:check', data, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 10000 },
-    ...opts,
-  });
+// SLA jobs are logged and dropped until a queue backend is configured
+export const enqueueSlaCheck = (data) => {
+  logger.info({ data }, 'SLA check job skipped (no queue backend configured)');
+  return Promise.resolve();
 };

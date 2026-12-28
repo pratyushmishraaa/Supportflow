@@ -7,6 +7,10 @@ import ApiError from '../../utils/ApiError.js';
 import { enqueueEmail } from '../../queues/email.queue.js';
 import { audit } from '../../utils/auditLogger.js';
 
+export const listMyOrganizations = async (userId) => {
+  return orgRepository.findByUserId(userId);
+};
+
 export const createOrganization = async (userId, { name, slug }) => {
   const existing = await orgRepository.findBySlug(slug);
   if (existing) throw new ApiError(409, 'This slug is already taken');
@@ -43,16 +47,21 @@ export const listMembers = async (orgId) => {
 };
 
 export const inviteMember = async (orgId, invitedBy, { email, role }) => {
-  // Check not already an active member
-  const existingMembership = await membershipRepository.findOne({
-    organizationId: orgId,
-    userId: { $exists: true },
-    status: MEMBERSHIP_STATUS.ACTIVE,
-  });
-
-  // Check no pending invitation already exists
+  // Check no pending invitation already exists for this email
   const existingInvitation = await invitationRepository.findByEmail(email, orgId);
   if (existingInvitation) throw new ApiError(409, 'An invitation for this email is already pending');
+
+  // Check this email isn't already an active member
+  const User = (await import('../../models/User.js')).default;
+  const existingUser = await User.findOne({ email: email.toLowerCase() });
+  if (existingUser) {
+    const existingMembership = await membershipRepository.findOne({
+      organizationId: orgId,
+      userId: existingUser._id,
+      status: MEMBERSHIP_STATUS.ACTIVE,
+    });
+    if (existingMembership) throw new ApiError(409, 'This user is already an active member of the organization');
+  }
 
   const rawToken = crypto.randomBytes(32).toString('hex');
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days

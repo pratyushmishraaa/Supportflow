@@ -3,7 +3,7 @@ import { sendResponse, buildPagination } from '../../utils/ApiResponse.js';
 
 export const createTicket = async (req, res, next) => {
   try {
-    const data = await ticketService.createTicket(req.organizationId, req.user._id, req.body);
+    const data = await ticketService.createTicket(req.organizationId, req.user, req.body);
     sendResponse(res, 201, 'Ticket created', data);
   } catch (err) { next(err); }
 };

@@ -22,3 +22,13 @@ export const countAdmins = (orgId) =>
 // Atomic ticket counter increment — concurrency-safe
 export const incrementTicketCounter = (orgId) =>
   Organization.findByIdAndUpdate(orgId, { $inc: { ticketCounter: 1 } }, { new: true });
+
+// Get all organizations where the user is an active member
+export const findByUserId = async (userId) => {
+  const memberships = await Membership.find({ userId, status: 'active' })
+    .populate('organizationId')
+    .lean();
+  return memberships
+    .filter(m => m.organizationId)
+    .map(m => m.organizationId);
+};

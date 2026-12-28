@@ -17,33 +17,33 @@ export const getOverview = async (orgId, query) => {
   const dateFilter = buildDateFilter(query);
   const base = { organizationId: orgId, ...dateFilter };
 
-  const [
-    totalTickets,
-    openTickets,
-    resolvedTickets,
-    closedTickets,
-  ] = await Promise.all([
+  const [total, open, resolved, closed, inProgress] = await Promise.all([
     Ticket.countDocuments(base),
     Ticket.countDocuments({ ...base, status: TICKET_STATUS.OPEN }),
     Ticket.countDocuments({ ...base, status: TICKET_STATUS.RESOLVED }),
     Ticket.countDocuments({ ...base, status: TICKET_STATUS.CLOSED }),
+    Ticket.countDocuments({ ...base, status: TICKET_STATUS.IN_PROGRESS }),
   ]);
 
-  return { totalTickets, openTickets, resolvedTickets, closedTickets };
+  return { total, open, resolved, closed, inProgress };
 };
 
 export const getTicketMetrics = async (orgId, query) => {
   const dateFilter = buildDateFilter(query);
 
-  const byStatus = await Ticket.aggregate([
+  const byStatusRaw = await Ticket.aggregate([
     { $match: { organizationId: orgId, ...dateFilter } },
     { $group: { _id: '$status', count: { $sum: 1 } } },
   ]);
 
-  const byPriority = await Ticket.aggregate([
+  const byPriorityRaw = await Ticket.aggregate([
     { $match: { organizationId: orgId, ...dateFilter } },
     { $group: { _id: '$priority', count: { $sum: 1 } } },
   ]);
+
+  // Convert arrays to plain objects so the client can do Object.entries()
+  const byStatus = Object.fromEntries(byStatusRaw.map(r => [r._id, r.count]));
+  const byPriority = Object.fromEntries(byPriorityRaw.map(r => [r._id, r.count]));
 
   // Average resolution time in hours (for resolved tickets)
   const avgResolution = await Ticket.aggregate([
@@ -81,35 +81,40 @@ export const getAgentMetrics = async (orgId, query) => {
   const agents = await Membership.find({
     organizationId: orgId,
     role: { $in: [ROLES.AGENT, ROLES.ORG_ADMIN] },
+    status: 'active',
   }).populate('userId', 'name email');
 
   const metrics = await Promise.all(
-    agents.map(async (m) => {
-      const agentId = m.userId._id;
+    agents
+      .filter(m => m.userId) // skip memberships with deleted users
+      .map(async (m) => {
+        const agentId = m.userId._id;
 
-      const [assigned, resolved, slaBreached] = await Promise.all([
-        Ticket.countDocuments({ organizationId: orgId, assignedAgentId: agentId, ...dateFilter }),
-        Ticket.countDocuments({
-          organizationId: orgId,
-          assignedAgentId: agentId,
-          status: { $in: [TICKET_STATUS.RESOLVED, TICKET_STATUS.CLOSED] },
-          ...dateFilter,
-        }),
-        Ticket.countDocuments({
-          organizationId: orgId,
-          assignedAgentId: agentId,
-          'sla.breached': true,
-          ...dateFilter,
-        }),
-      ]);
+        const [assigned, resolved, slaBreached] = await Promise.all([
+          Ticket.countDocuments({ organizationId: orgId, assignedAgentId: agentId, ...dateFilter }),
+          Ticket.countDocuments({
+            organizationId: orgId,
+            assignedAgentId: agentId,
+            status: { $in: [TICKET_STATUS.RESOLVED, TICKET_STATUS.CLOSED] },
+            ...dateFilter,
+          }),
+          Ticket.countDocuments({
+            organizationId: orgId,
+            assignedAgentId: agentId,
+            'sla.breached': true,
+            ...dateFilter,
+          }),
+        ]);
 
-      return {
-        agent: { _id: agentId, name: m.userId.name, email: m.userId.email },
-        assigned,
-        resolved,
-        slaBreached,
-      };
-    })
+        return {
+          agentId: agentId.toString(),
+          name: m.userId.name,
+          email: m.userId.email,
+          assigned,
+          resolved,
+          slaBreached,
+        };
+      })
   );
 
   return metrics;
@@ -124,7 +129,7 @@ export const getSlaStats = async (orgId, query) => {
     Ticket.countDocuments({ ...base, 'sla.breached': true }),
   ]);
 
-  const byPriority = await Ticket.aggregate([
+  const byPriorityRaw = await Ticket.aggregate([
     { $match: base },
     {
       $group: {
@@ -135,7 +140,12 @@ export const getSlaStats = async (orgId, query) => {
     },
   ]);
 
-  const complianceRate = total > 0 ? Math.round(((total - breached) / total) * 100) : 100;
+  // Convert to object keyed by priority
+  const byPriority = Object.fromEntries(
+    byPriorityRaw.map(r => [r._id, { total: r.total, breached: r.breached }])
+  );
 
-  return { total, breached, complianceRate, byPriority };
+  const compliancePercentage = total > 0 ? ((total - breached) / total) * 100 : 100;
+
+  return { total, breached, compliancePercentage, byPriority };
 };

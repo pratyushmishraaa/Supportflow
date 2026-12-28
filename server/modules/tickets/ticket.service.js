@@ -10,7 +10,15 @@ import { enqueueEmail } from '../../queues/email.queue.js';
 import { getIO } from '../../sockets/socket.js';
 import { emitOrgTicketEvent } from '../../sockets/handlers/ticket.handler.js';
 
-export const createTicket = async (orgId, customerId, body) => {
+export const createTicket = async (orgId, creator, body) => {
+  // Resolve who the customer is:
+  // - Agents/admins may supply body.customerId to open a ticket on behalf of a customer
+  // - Everyone else (customers) are always the customer themselves
+  const membership = await membershipRepository.findOne({ organizationId: orgId, userId: creator._id });
+  const isStaff = membership && [ROLES.ORG_ADMIN, ROLES.AGENT, ROLES.SUPER_ADMIN].includes(membership.role);
+
+  const customerId = isStaff && body.customerId ? body.customerId : creator._id;
+
   // Atomically increment ticket counter for unique ticketNumber per org
   const org = await orgRepository.incrementTicketCounter(orgId);
   if (!org) throw new ApiError(404, 'Organization not found');
@@ -39,14 +47,17 @@ export const createTicket = async (orgId, customerId, body) => {
 
   await audit({
     organizationId: orgId,
-    actorId: customerId,
+    actorId: creator._id,
     entityType: 'ticket',
     entityId: ticket._id,
     action: 'created',
     metadata: { ticketNumber: ticket.ticketNumber, subject: ticket.subject },
   });
 
-  await enqueueEmail('email:ticket_created', { ticketId: ticket._id.toString(), customerId: customerId.toString() });
+  await enqueueEmail('email:ticket_created', {
+    ticketId: ticket._id.toString(),
+    customerId: customerId.toString(),
+  });
 
   try {
     emitOrgTicketEvent(getIO(), orgId, 'ticket:created', ticket);
@@ -100,7 +111,7 @@ export const getTicket = async (orgId, user, ticketId) => {
 
   // Customers can only view their own tickets
   const membership = await membershipRepository.findOne({ organizationId: orgId, userId: user._id });
-  if (membership?.role === ROLES.CUSTOMER && ticket.customerId.toString() !== user._id.toString()) {
+  if (membership?.role === ROLES.CUSTOMER && ticket.customerId._id.toString() !== user._id.toString()) {
     throw new ApiError(403, 'Access denied');
   }
 
@@ -110,6 +121,12 @@ export const getTicket = async (orgId, user, ticketId) => {
 export const updateTicket = async (orgId, user, ticketId, body) => {
   const ticket = await ticketRepository.findById(orgId, ticketId);
   if (!ticket) throw new ApiError(404, 'Ticket not found');
+
+  // Customers can only edit their own tickets
+  const membership = await membershipRepository.findOne({ organizationId: orgId, userId: user._id });
+  if (membership?.role === ROLES.CUSTOMER && ticket.customerId._id.toString() !== user._id.toString()) {
+    throw new ApiError(403, 'Access denied');
+  }
 
   const updated = await ticketRepository.updateById(orgId, ticketId, body);
 
@@ -126,7 +143,13 @@ export const updateTicket = async (orgId, user, ticketId, body) => {
 };
 
 export const assignTicket = async (orgId, user, ticketId, agentId) => {
-  // Verify agent is an active org member with agent/admin role
+  // Only agents and admins can assign tickets
+  const callerMembership = await membershipRepository.findOne({ organizationId: orgId, userId: user._id });
+  if (!callerMembership || ![ROLES.AGENT, ROLES.ORG_ADMIN, ROLES.SUPER_ADMIN].includes(callerMembership.role)) {
+    throw new ApiError(403, 'Only agents and admins can assign tickets');
+  }
+
+  // Verify target agent is an active org member with agent/admin role
   const agentMembership = await membershipRepository.findOne({
     organizationId: orgId,
     userId: agentId,
@@ -175,6 +198,18 @@ export const changeStatus = async (orgId, user, ticketId, status) => {
   const ticket = await ticketRepository.findById(orgId, ticketId);
   if (!ticket) throw new ApiError(404, 'Ticket not found');
 
+  // Customers can only close/reopen their own tickets; agents/admins can do anything
+  const membership = await membershipRepository.findOne({ organizationId: orgId, userId: user._id });
+  if (membership?.role === ROLES.CUSTOMER) {
+    if (ticket.customerId._id.toString() !== user._id.toString()) {
+      throw new ApiError(403, 'Access denied');
+    }
+    // Customers can only set status to closed (if org allows reopens) or open
+    if (![TICKET_STATUS.OPEN, TICKET_STATUS.CLOSED].includes(status)) {
+      throw new ApiError(403, 'Customers can only open or close their tickets');
+    }
+  }
+
   const resolvedAt = status === TICKET_STATUS.RESOLVED ? new Date() : ticket.sla?.resolvedAt ?? null;
 
   const updated = await ticketRepository.updateById(orgId, ticketId, {
@@ -207,6 +242,12 @@ export const changeStatus = async (orgId, user, ticketId, status) => {
 };
 
 export const changePriority = async (orgId, user, ticketId, priority) => {
+  // Only agents and admins can change priority
+  const membership = await membershipRepository.findOne({ organizationId: orgId, userId: user._id });
+  if (!membership || ![ROLES.AGENT, ROLES.ORG_ADMIN, ROLES.SUPER_ADMIN].includes(membership.role)) {
+    throw new ApiError(403, 'Only agents and admins can change ticket priority');
+  }
+
   const ticket = await ticketRepository.findById(orgId, ticketId);
   if (!ticket) throw new ApiError(404, 'Ticket not found');
 

@@ -1,6 +1,13 @@
 import * as orgService from './organization.service.js';
 import { sendResponse } from '../../utils/ApiResponse.js';
 
+export const listMyOrganizations = async (req, res, next) => {
+  try {
+    const data = await orgService.listMyOrganizations(req.user._id);
+    sendResponse(res, 200, 'Organizations fetched', data);
+  } catch (err) { next(err); }
+};
+
 export const createOrganization = async (req, res, next) => {
   try {
     const data = await orgService.createOrganization(req.user._id, req.body);

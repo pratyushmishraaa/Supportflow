@@ -1,12 +1,7 @@
-import { Queue } from 'bullmq';
-import redisClient from '../config/redis.js';
+import logger from '../utils/logger.js';
 
-export const notificationQueue = new Queue('notifications', { connection: redisClient });
-
-export const enqueueNotification = (data, opts = {}) => {
-  return notificationQueue.add('notification:send', data, {
-    attempts: 3,
-    backoff: { type: 'exponential', delay: 3000 },
-    ...opts,
-  });
+// Notification jobs are logged and dropped until a queue backend is configured
+export const enqueueNotification = (data) => {
+  logger.info({ data }, 'Notification job skipped (no queue backend configured)');
+  return Promise.resolve();
 };

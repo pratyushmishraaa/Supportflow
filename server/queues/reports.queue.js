@@ -1,12 +1,7 @@
-import { Queue } from 'bullmq';
-import redisClient from '../config/redis.js';
+import logger from '../utils/logger.js';
 
-export const reportsQueue = new Queue('reports', { connection: redisClient });
-
-export const enqueueReport = (data, opts = {}) => {
-  return reportsQueue.add('report:generate', data, {
-    attempts: 2,
-    backoff: { type: 'fixed', delay: 5000 },
-    ...opts,
-  });
+// Report jobs are logged and dropped until a queue backend is configured
+export const enqueueReport = (data) => {
+  logger.info({ data }, 'Report job skipped (no queue backend configured)');
+  return Promise.resolve();
 };

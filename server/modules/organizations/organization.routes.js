@@ -10,6 +10,7 @@ import {
   inviteMemberSchema,
 } from './organization.validation.js';
 import {
+  listMyOrganizations,
   createOrganization,
   getOrganization,
   updateOrganization,
@@ -20,6 +21,7 @@ import {
 
 const router = Router();
 
+router.get('/mine', authenticate, listMyOrganizations);
 router.post('/', authenticate, validate(createOrganizationSchema), createOrganization);
 router.get('/:orgId', authenticate, tenantGuard, getOrganization);
 router.patch('/:orgId', authenticate, tenantGuard, authorize(ROLES.ORG_ADMIN), validate(updateOrganizationSchema), updateOrganization);

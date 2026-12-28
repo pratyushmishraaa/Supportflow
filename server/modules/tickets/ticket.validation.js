@@ -7,6 +7,8 @@ export const createTicketSchema = z.object({
   priority: z.enum(Object.values(TICKET_PRIORITY)).default(TICKET_PRIORITY.MEDIUM),
   categoryId: z.string().optional().nullable(),
   tags: z.array(z.string().max(50)).max(10).optional(),
+  // Agents/admins can open a ticket on behalf of a customer by supplying their userId
+  customerId: z.string().optional(),
 });
 
 export const updateTicketSchema = z.object({
@@ -28,7 +30,7 @@ export const assignTicketSchema = z.object({
 });
 
 export const listTicketsQuerySchema = z.object({
-  organizationId: z.string().min(1, 'organizationId is required'),
+  organizationId: z.string().optional(), // resolved by tenantGuard from route param; accepted but not required here
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(100).default(20),
   status: z.enum(Object.values(TICKET_STATUS)).optional(),
